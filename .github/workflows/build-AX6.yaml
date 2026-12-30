@@ -67,15 +67,17 @@ jobs:
         run: npm install -g pnpm
 
       - name: 4. 拉取 LibWrt 源码到 /mnt 大盘
+        env:
+          INPUT_URL: ${{ github.event.inputs.repo_url }}
+          INPUT_BRANCH: ${{ github.event.inputs.repo_branch }}
         run: |
           sudo mkdir -p /mnt/openwrt_src
           sudo chown -R "$USER":"$USER" /mnt/openwrt_src
           cd /mnt/openwrt_src
-          if [ -n "${{ github.event.inputs.repo_branch }}" ]; then
-            git clone --depth 1 -b "${{ github.event.inputs.repo_branch }}" "${{ github.event.inputs.repo_url }}" openwrt
-          else
-            git clone --depth 1 "${{ github.event.inputs.repo_url }}" openwrt
-          fi
+          REPO_URL="${INPUT_URL:-https://github.com/laoma2016/LibWrt}"
+          REPO_BRANCH="${INPUT_BRANCH:-25.12-nss}"
+
+          git clone --depth 1 --single-branch -b "$REPO_BRANCH" "$REPO_URL" openwrt
           cd openwrt
           echo "OPENWRT_PATH=$PWD" >> "$GITHUB_ENV"
           echo "磁盘情况:"; df -h
