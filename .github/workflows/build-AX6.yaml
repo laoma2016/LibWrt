@@ -17,11 +17,11 @@ permissions:
 
 env:
   TZ: Asia/Shanghai
-  TARGET_PROFILE: redmi_ax6
+  
 
 jobs:
   build:
-    name: Build Firmware (${{ env.TARGET_PROFILE }})
+    name: Build Firmware Redmi_AX6
     runs-on: ubuntu-22.04
 
     steps:
@@ -153,10 +153,15 @@ jobs:
 
       - name: 12. 自动发布 GitHub Release
         uses: softprops/action-gh-release@v2
+        if: startsWith(github.ref, 'refs/tags/') # 再次确认是 tag 触发
         with:
-          tag_name: ${{ env.RELEASE_TAG }}
-          name: ${{ env.RELEASE_TAG }}
-          body: ${{ env.RELEASE_BODY }}
-          files: firmware_output/*
+          tag_name: ${{ github.ref_name }} # 直接使用触发时的 tag 名，最稳妥
+          name: Release ${{ github.ref_name }}
+          body: |
+            自动构建的 OpenWrt 固件。
+            设备型号: redmi_ax6
+          files: |
+            firmware_output/**/*.bin
+            firmware_output/**/*.img
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
