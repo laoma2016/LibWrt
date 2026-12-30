@@ -17,7 +17,6 @@ permissions:
 
 env:
   TZ: Asia/Shanghai
-  
 
 jobs:
   build:
@@ -28,15 +27,17 @@ jobs:
       - name: 1. 检出当前配置仓库
         uses: actions/checkout@v4
 
-      - name: 2. 释放磁盘空间并增加 16GB Swap
+      - name: 2. 释放磁盘空间并增加 Swap
         uses: easimon/maximize-build-space@master
         with:
-          root-reserve-mb: 512
-          swap-size-mb: 16384
+          root-reserve-mb: 2048
+          swap-size-mb: 8192
           remove-dotnet: 'true'
           remove-android: 'true'
           remove-haskell: 'true'
           remove-codeql: 'true'
+          remove-docker-images: 'true'
+          remove-largepackages: 'true'
 
       - name: 3. 安装 OpenWrt 及 daed 前端编译依赖
         env:
@@ -50,13 +51,19 @@ jobs:
             lrzsz mkisofs msmtp nano ninja-build p7zip p7zip-full patch pkgconf python3 python3-pip python3-ply \
             python3-docutils python3-pyelftools qemu-utils re2c rsync scons squashfs-tools subversion swig \
             texinfo uglifyjs upx-ucl unzip vim wget xmlto xxd zlib1g-dev zstd
-          # 安装新版 Node.js (用于编译 daed 前端界面) 与 pnpm
+          # 装完立刻清缓存，避免 apt 列表长期占用 /var
+          sudo apt-get clean
+          sudo rm -rf /var/lib/apt/lists/*
           curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash -
           sudo apt-get install -qq -y nodejs
           sudo npm install -g pnpm
+          sudo apt-get clean
 
-      - name: 4. 拉取 LibWrt 源码
+      - name: 4. 拉取 LibWrt 源码到 /mnt 大盘
         run: |
+          sudo mkdir -p /mnt/openwrt_src
+          sudo chown -R "$USER":"$USER" /mnt/openwrt_src
+          cd /mnt/openwrt_src
           if [ -n "${{ github.event.inputs.repo_branch }}" ]; then
             git clone --depth 1 -b "${{ github.event.inputs.repo_branch }}" "${{ github.event.inputs.repo_url }}" openwrt
           else
@@ -64,16 +71,14 @@ jobs:
           fi
           cd openwrt
           echo "OPENWRT_PATH=$PWD" >> "$GITHUB_ENV"
+          echo "磁盘情况:"; df -h
 
       - name: 5. 集成 luci-app-daed 插件与版本信息记录
         run: |
           cd "$OPENWRT_PATH"
           mkdir -p package/custom
-          # 修正原脚本目录冲突问题，分别克隆至独立子目录
           git clone --depth 1 https://github.com/QiuSimons/luci-app-daed.git package/custom/luci-app-daed
           git clone --depth 1 https://github.com/sbwml/node-empty.git package/custom/node-empty
-
-          # 获取 daed 上游最新 commit 号用于 Release 命名
           latest_commit="$(curl -s https://api.github.com/repos/daeuniverse/daed/commits/main | jq -r '.sha' | cut -b 1-7)"
           latest_core="$(curl -s https://api.github.com/repos/daeuniverse/dae/commits/main | jq -r '.sha' | cut -b 1-7)"
           build_date="$(date +%Y%m%d)"
@@ -86,14 +91,14 @@ jobs:
           ./scripts/feeds update -a
           ./scripts/feeds install -a
 
-      - name: 7. 生成 Redmi AX6 (IPQ60xx + NSS + daed) 编译配置
+      - name: 7. 生成 Redmi AX6 编译配置（并关闭巨型编译目标）
         run: |
           cd "$OPENWRT_PATH"
           cat << 'EOF' > .config
-          # 1. 目标平台与机型：高通 IPQ60xx -> Redmi AX6
+          # 1. 目标平台与机型：高通 qualcommax -> IPQ60xx -> Redmi AX6
           CONFIG_TARGET_qualcommax=y
-          CONFIG_TARGET_qualcommax_ipq60xx=y
-          CONFIG_TARGET_qualcommax_ipq60xx_DEVICE_redmi_ax6=y
+          CONFIG_TARGET_qualcommax_IPQ60xx=y
+          CONFIG_TARGET_ROOTFS_TARGZ=n
 
           # 2. LuCI 基础界面与中文语言包
           CONFIG_PACKAGE_luci=y
@@ -112,36 +117,53 @@ jobs:
           CONFIG_KERNEL_DEBUG_INFO_BTF=y
           CONFIG_KERNEL_BPF_EVENTS=y
 
-          # 4. 802.11k/v/r 无缝漫游与有线 Mesh 支持 (替换精简版 wpad)
-          # CONFIG_PACKAGE_wpad-basic-mbedtls is not set
+          # 4. 802.11k/v/r 无缝漫游
           CONFIG_PACKAGE_wpad-mbedtls=y
           CONFIG_PACKAGE_usteer=y
 
-          # 5. 针对 AX6 256MB 内存优化：开启 ZRAM 虚拟内存防 OOM
+          # 5. AX6 256MB 内存优化：开启 ZRAM
           CONFIG_PACKAGE_zram-swap=y
           CONFIG_PACKAGE_kmod-lib-zstd=y
+
+          # === 空间优化：关闭非必要的巨型产物 ===
+          # 不编译 ImageBuilder / SDK / 工具链归档，这几项每个都是几 GB
+          # CONFIG_SDK is not set
+          # CONFIG_IB is not set
+          # CONFIG_MAKE_TOOLCHAIN is not set
+          # CONFIG_COLLECT_KERNEL_DEBUG is not set
           EOF
 
-          # 补全默认依赖（会自动保留 LibWrt 预设的满血 NSS 驱动包）
+          # 用 sed 双重保险，确保不生成 SDK / IB / 工具链 tar.gz
+          sed -i '/CONFIG_SDK=y/d' .config
+          sed -i '/CONFIG_IB=y/d' .config
+          sed -i '/CONFIG_MAKE_TOOLCHAIN=y/d' .config
+          sed -i '/CONFIG_COLLECT_KERNEL_DEBUG=y/d' .config
+          echo "CONFIG_TARGET_DEVICE_qualcommax_IPQ60xx_DEVICE_redmi_ax6=y" >> .config
           make defconfig
 
       - name: 8. 预下载源码包 (Download)
         run: |
           cd "$OPENWRT_PATH"
-          make download -j$(nproc)
-          find dl -size -1024c -exec ls -l {} \;
+          make download -j$(nproc) || make download -j8
+          # 清理 <1KB 的损坏/空下载文件
           find dl -size -1024c -exec rm -f {} \;
 
       - name: 9. 编译固件 (Compile)
         run: |
           cd "$OPENWRT_PATH"
-          echo "开始使用 $(nproc) 线程编译 Redmi AX6 固件..."
-          make -j$(nproc) || make -j1 V=s
+          echo "开始编译，线程数 $(nproc)，当前磁盘:"; df -h
+          make -j$(nproc) || {
+            echo "并行编译失败，清理残留中间产物后单线程重试...";
+            make dirclean;
+            make -j1 V=s;
+          }
 
       - name: 10. 整理固件产物
         run: |
           mkdir -p "${{ github.workspace }}/firmware_output"
-          find "$OPENWRT_PATH/bin/targets" -type f \( -name "*redmi_ax6*.bin" -o -name "*redmi_ax6*.itb" -o -name "sha256sums" \) -exec cp -v {} "${{ github.workspace }}/firmware_output/" \;
+          find "$OPENWRT_PATH/bin/targets" -type f \
+            \( -name "*redmi*ax6*.bin" -o -name "*redmi*ax6*.itb" -o -name "*redmi*ax6*.img" -o -name "sha256sums" \) \
+            -exec cp -v {} "${{ github.workspace }}/firmware_output/" \;
           ls -lh "${{ github.workspace }}/firmware_output/"
 
       - name: 11. 上传固件至 Actions Artifacts
