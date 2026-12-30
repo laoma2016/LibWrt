@@ -98,8 +98,8 @@ jobs:
         run: |
           cd "$OPENWRT_PATH"
           mkdir -p package/custom
-          git clone --depth 1 https://github.com package/custom/luci-app-daed
-          git clone --depth 1 https://github.com package/custom/node-empty
+          git clone --depth 1 -b kix https://github.com/QiuSimons/luci-app-daed.git package/custom/luci-app-daed
+          git clone --depth 1 https://github.com/sbwml/node-empty.git package/custom/node-empty
 
           # 修复 daed 前端构建：锁定 pnpm@9 并允许非冻结 lockfile，防止 webrender/web 目录为空
           sed -i 's/npm install -g pnpm/npm install -g pnpm@9/g' package/custom/luci-app-daed/daed/Makefile
