@@ -98,22 +98,27 @@ jobs:
         run: |
           cd "$OPENWRT_PATH"
           mkdir -p package/custom
-          git clone --depth 1 https://github.com/QiuSimons/luci-app-daed.git package/custom/luci-app-daed
-          git clone --depth 1 https://github.com/sbwml/node-empty.git package/custom/node-empty
-          # 直接提取 Makefile 中锁定的版本（避免 GitHub API 限流导致字段为空）
+          git clone --depth 1 https://github.com package/custom/luci-app-daed
+          git clone --depth 1 https://github.com package/custom/node-empty
+
+          # 修复 daed 前端构建：锁定 pnpm@9 并允许非冻结 lockfile，防止 webrender/web 目录为空
+          sed -i 's/npm install -g pnpm/npm install -g pnpm@9/g' package/custom/luci-app-daed/daed/Makefile
+          sed -i 's/pnpm install/pnpm install --no-frozen-lockfile/g' package/custom/luci-app-daed/daed/Makefile
+
+          # 提取 Makefile 中锁定的版本
           daed_ver=$(grep '^DAED_VERSION:=' package/custom/luci-app-daed/daed/Makefile | cut -d= -f2)
           core_ver=$(grep '^CORE_VERSION:=' package/custom/luci-app-daed/daed/Makefile | cut -d= -f2)
           daed_ver="${daed_ver:-671e65d}"
           core_ver="${core_ver:-5db27a0}"
           build_date="$(date +%Y%m%d)"
 
-          # 在 Bash 中直接判断最终 Tag 名，避免 YAML 表达式报错
           if [[ "${{ github.ref }}" == refs/tags/* ]]; then
             echo "FINAL_TAG=${{ github.ref_name }}" >> "$GITHUB_ENV"
           else
             echo "FINAL_TAG=AX6-LibWrt-${build_date}-${daed_ver}" >> "$GITHUB_ENV"
           fi
           echo "RELEASE_BODY=Build Date: ${build_date} | ${daed_ver} | ${core_ver}" >> "$GITHUB_ENV"
+
 
       - name: 6. 更新并安装 Feeds
         run: |
