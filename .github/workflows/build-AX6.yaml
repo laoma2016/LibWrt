@@ -37,7 +37,7 @@ jobs:
           remove-haskell: 'true'
           remove-codeql: 'true'
           remove-docker-images: 'true'
-          remove-large-packages: 'true'
+          
       - name: 2.5 手动清理额外残留并在 /mnt 创建 Swap
         run: |
           sudo rm -rf /usr/share/swift /usr/local/julia* /usr/local/share/powershell /usr/local/share/chromium /opt/az /opt/microsoft
