@@ -30,21 +30,29 @@ jobs:
       - name: 2. 释放磁盘空间并增加 Swap
         uses: easimon/maximize-build-space@master
         with:
-          root-reserve-mb: 2048
-          swap-size-mb: 8192
+          root-reserve-mb: 4096
+          swap-size-mb: 0
           remove-dotnet: 'true'
           remove-android: 'true'
           remove-haskell: 'true'
           remove-codeql: 'true'
           remove-docker-images: 'true'
-          remove-largepackages: 'true'
-
+          remove-large-packages: 'true'
+      - name: 2.5 手动清理额外残留并在 /mnt 创建 Swap
+        run: |
+          sudo rm -rf /usr/share/swift /usr/local/julia* /usr/local/share/powershell /usr/local/share/chromium /opt/az /opt/microsoft
+          # 如果编译需要 Swap，放到空间充裕的 /mnt 下，不占用根分区
+          sudo fallocate -l 8G /mnt/swapfile
+          sudo chmod 600 /mnt/swapfile
+          sudo mkswap /mnt/swapfile
+          sudo swapon /mnt/swapfile
+          df -h
       - name: 3. 安装 OpenWrt 及 daed 前端编译依赖
         env:
           DEBIAN_FRONTEND: noninteractive
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -qq -y ack antlr3 asciidoc autoconf automake autopoint binutils bison build-essential \
+          sudo apt-get install -qq -y --no-install-recommends ack antlr3 asciidoc autoconf automake autopoint binutils bison build-essential \
             bzip2 ccache clang cmake cpio curl device-tree-compiler ecj fastjar flex gawk gettext git gperf \
             haveged help2man intltool jq libc6-dev-i386 libelf-dev libglib2.0-dev libgmp3-dev libltdl-dev \
             libmpc-dev libmpfr-dev libncurses5-dev libncursesw5-dev libreadline-dev libssl-dev libtool llvm \
@@ -54,10 +62,13 @@ jobs:
           # 装完立刻清缓存，避免 apt 列表长期占用 /var
           sudo apt-get clean
           sudo rm -rf /var/lib/apt/lists/*
-          curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash -
-          sudo apt-get install -qq -y nodejs
-          sudo npm install -g pnpm
-          sudo apt-get clean
+      - name: 3.5 安装 Node.js 20 与 pnpm
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: 3.6 安装 pnpm
+        run: npm install -g pnpm
 
       - name: 4. 拉取 LibWrt 源码到 /mnt 大盘
         run: |
