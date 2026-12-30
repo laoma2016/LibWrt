@@ -28,20 +28,22 @@ jobs:
         uses: actions/checkout@v4
 
       - name: 2. 释放磁盘空间并挂载合并大盘
-        uses: easimon/maximize-build-space@master
+        uses: jlumbroso/free-disk-space@main
         with:
-          root-reserve-mb: 8192        # 给根分区留足 8GB 空间，确保 apt-get install 绝对不会满
-          swap-size-mb: 4096           # 必须大于 0，它会建在合并的 LVM 卷中，不占根分区
-          build-mount-path: '/mnt/openwrt_src'
-          remove-dotnet: 'true'
-          remove-android: 'true'
-          remove-haskell: 'true'
-          remove-codeql: 'true'
-          remove-docker-images: 'true'
+          tool-cache: false
+          android: true
+          dotnet: true
+          haskell: true
+          large-packages: true
+          docker-images: true
+          swap-storage: true
 
       - name: 2.5 手动清理额外残留（扩大根分区可用空间）
         run: |
-          sudo rm -rf /usr/share/swift /usr/local/julia* /usr/local/share/powershell /usr/local/share/chromium /opt/az /opt/microsoft
+          sudo fallocate -l 4G /mnt/swapfile
+          sudo chmod 600 /mnt/swapfile
+          sudo mkswap /mnt/swapfile
+          sudo swapon /mnt/swapfile
           df -h
       - name: 3. 安装 OpenWrt 及 daed 前端编译依赖
         env:
@@ -160,12 +162,9 @@ jobs:
       - name: 9. 编译固件 (Compile)
         run: |
           cd "$OPENWRT_PATH"
-          echo "开始编译，线程数 $(nproc)，当前磁盘:"; df -h
-          make -j$(nproc) || {
-            echo "并行编译失败，清理残留中间产物后单线程重试...";
-            make dirclean;
-            make -j1 V=s;
-          }
+          echo "开始编译，当前磁盘:"; df -h
+          # 限制并发为 3 线程，留 1 个核心处理磁盘 I/O，防止虚拟机假死；失败时直接复用进度降级重试，绝不 dirclean
+          make -j3 || make -j2 V=s || make -j1 V=s
 
       - name: 10. 整理固件产物
         run: |
