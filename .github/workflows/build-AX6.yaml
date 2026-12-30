@@ -163,7 +163,6 @@ jobs:
           CONFIG_KERNEL_BPF_EVENTS=y
           CONFIG_KERNEL_XDP_SOCKETS=y
 
-
           # 4. 802.11k/v/r 无缝漫游
           CONFIG_PACKAGE_wpad-mbedtls=y
           CONFIG_PACKAGE_usteer=y
@@ -173,22 +172,21 @@ jobs:
           CONFIG_PACKAGE_kmod-lib-zstd=y
 
           # === 空间优化：关闭非必要的巨型产物 ===
-          # 不编译 ImageBuilder / SDK / 工具链归档，这几项每个都是几 GB
           # CONFIG_SDK is not set
           # CONFIG_IB is not set
           # CONFIG_MAKE_TOOLCHAIN is not set
           # CONFIG_COLLECT_KERNEL_DEBUG is not set
           EOF
 
-          # 用 sed 双重保险，确保不生成 SDK / IB / 工具链 tar.gz
           sed -i '/CONFIG_SDK=y/d' .config
           sed -i '/CONFIG_IB=y/d' .config
           sed -i '/CONFIG_MAKE_TOOLCHAIN=y/d' .config
           sed -i '/CONFIG_COLLECT_KERNEL_DEBUG=y/d' .config
-          # 删除原来末尾那行错误的 echo "CONFIG_TARGET_DEVICE_qualcommax_IPQ60xx..."
+
           make defconfig
-          # 打印确认最终生效的机型配置
-          grep "CONFIG_TARGET_qualcommax" .config
+          make prereq
+          # 确认红米 AX6 已被正确选中
+          grep "redmi_ax6" .config
 
       - name: 8. 预下载源码包 (Download)
         run: |
@@ -208,7 +206,7 @@ jobs:
         run: |
           mkdir -p "${{ github.workspace }}/firmware_output"
           find "$OPENWRT_PATH/bin/targets" -type f \
-            \( -name "*redmi*ax6*.bin" -o -name "*redmi*ax6*.itb" -o -name "*redmi*ax6*.img" -o -name "sha256sums" \) \
+            \( -name "*redmi*ax6*.bin" -o -name "*redmi*ax6*.ubi" -o -name "*redmi*ax6*.itb" -o -name "*redmi*ax6*.img" -o -name "sha256sums" -o -name "config.buildinfo" \) \
             -exec cp -v {} "${{ github.workspace }}/firmware_output/" \;
           ls -lh "${{ github.workspace }}/firmware_output/"
 
