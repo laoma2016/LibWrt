@@ -1,0 +1,162 @@
+name: Build LibWrt Firmware for Redmi AX6
+
+on:
+  workflow_dispatch:
+    inputs:
+      repo_url:
+        description: 'LibWrt 源码仓库地址'
+        required: true
+        default: 'https://github.com/laoma2016/LibWrt.git'
+      repo_branch:
+        description: 'laoma'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+env:
+  TZ: Asia/Shanghai
+  TARGET_PROFILE: redmi_ax6
+
+jobs:
+  build:
+    name: Build Firmware (${{ env.TARGET_PROFILE }})
+    runs-on: ubuntu-22.04
+
+    steps:
+      - name: 1. 检出当前配置仓库
+        uses: actions/checkout@v4
+
+      - name: 2. 释放磁盘空间并增加 16GB Swap
+        uses: easimon/maximize-build-space@master
+        with:
+          root-reserve-mb: 512
+          swap-size-mb: 16384
+          remove-dotnet: 'true'
+          remove-android: 'true'
+          remove-haskell: 'true'
+          remove-codeql: 'true'
+
+      - name: 3. 安装 OpenWrt 及 daed 前端编译依赖
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -qq -y ack antlr3 asciidoc autoconf automake autopoint binutils bison build-essential \
+            bzip2 ccache clang cmake cpio curl device-tree-compiler ecj fastjar flex gawk gettext git gperf \
+            haveged help2man intltool jq libc6-dev-i386 libelf-dev libglib2.0-dev libgmp3-dev libltdl-dev \
+            libmpc-dev libmpfr-dev libncurses5-dev libncursesw5-dev libreadline-dev libssl-dev libtool llvm \
+            lrzsz mkisofs msmtp nano ninja-build p7zip p7zip-full patch pkgconf python3 python3-pip python3-ply \
+            python3-docutils python3-pyelftools qemu-utils re2c rsync scons squashfs-tools subversion swig \
+            texinfo uglifyjs upx-ucl unzip vim wget xmlto xxd zlib1g-dev zstd
+          # 安装新版 Node.js (用于编译 daed 前端界面) 与 pnpm
+          curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash -
+          sudo apt-get install -qq -y nodejs
+          sudo npm install -g pnpm
+
+      - name: 4. 拉取 LibWrt 源码
+        run: |
+          if [ -n "${{ github.event.inputs.repo_branch }}" ]; then
+            git clone --depth 1 -b "${{ github.event.inputs.repo_branch }}" "${{ github.event.inputs.repo_url }}" openwrt
+          else
+            git clone --depth 1 "${{ github.event.inputs.repo_url }}" openwrt
+          fi
+          cd openwrt
+          echo "OPENWRT_PATH=$PWD" >> "$GITHUB_ENV"
+
+      - name: 5. 集成 luci-app-daed 插件与版本信息记录
+        run: |
+          cd "$OPENWRT_PATH"
+          mkdir -p package/custom
+          # 修正原脚本目录冲突问题，分别克隆至独立子目录
+          git clone --depth 1 https://github.com/QiuSimons/luci-app-daed.git package/custom/luci-app-daed
+          git clone --depth 1 https://github.com/sbwml/node-empty.git package/custom/node-empty
+
+          # 获取 daed 上游最新 commit 号用于 Release 命名
+          latest_commit="$(curl -s https://api.github.com/repos/daeuniverse/daed/commits/main | jq -r '.sha' | cut -b 1-7)"
+          latest_core="$(curl -s https://api.github.com/repos/daeuniverse/dae/commits/main | jq -r '.sha' | cut -b 1-7)"
+          build_date="$(date +%Y%m%d)"
+          echo "RELEASE_TAG=AX6-LibWrt-${build_date}-daed_${latest_commit}" >> "$GITHUB_ENV"
+          echo "RELEASE_BODY=Build Date: ${build_date} | daed: ${latest_commit} | dae-core: ${latest_core}" >> "$GITHUB_ENV"
+
+      - name: 6. 更新并安装 Feeds
+        run: |
+          cd "$OPENWRT_PATH"
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+
+      - name: 7. 生成 Redmi AX6 (IPQ60xx + NSS + daed) 编译配置
+        run: |
+          cd "$OPENWRT_PATH"
+          cat << 'EOF' > .config
+          # 1. 目标平台与机型：高通 IPQ60xx -> Redmi AX6
+          CONFIG_TARGET_qualcommax=y
+          CONFIG_TARGET_qualcommax_ipq60xx=y
+          CONFIG_TARGET_qualcommax_ipq60xx_DEVICE_redmi_ax6=y
+
+          # 2. LuCI 基础界面与中文语言包
+          CONFIG_PACKAGE_luci=y
+          CONFIG_PACKAGE_luci-base=y
+          CONFIG_PACKAGE_luci-compat=y
+          CONFIG_PACKAGE_luci-i18n-base-zh-cn=y
+
+          # 3. 集成 daed 及其强制依赖的 eBPF / XDP 内核模块
+          CONFIG_PACKAGE_luci-app-daed=y
+          CONFIG_PACKAGE_luci-i18n-daed-zh-cn=y
+          CONFIG_PACKAGE_daed=y
+          CONFIG_PACKAGE_kmod-xdp-sockets-diag=y
+          CONFIG_PACKAGE_kmod-veth=y
+          CONFIG_PACKAGE_kmod-sched-core=y
+          CONFIG_PACKAGE_kmod-sched-bpf=y
+          CONFIG_KERNEL_DEBUG_INFO_BTF=y
+          CONFIG_KERNEL_BPF_EVENTS=y
+
+          # 4. 802.11k/v/r 无缝漫游与有线 Mesh 支持 (替换精简版 wpad)
+          # CONFIG_PACKAGE_wpad-basic-mbedtls is not set
+          CONFIG_PACKAGE_wpad-mbedtls=y
+          CONFIG_PACKAGE_usteer=y
+
+          # 5. 针对 AX6 256MB 内存优化：开启 ZRAM 虚拟内存防 OOM
+          CONFIG_PACKAGE_zram-swap=y
+          CONFIG_PACKAGE_kmod-lib-zstd=y
+          EOF
+
+          # 补全默认依赖（会自动保留 LibWrt 预设的满血 NSS 驱动包）
+          make defconfig
+
+      - name: 8. 预下载源码包 (Download)
+        run: |
+          cd "$OPENWRT_PATH"
+          make download -j$(nproc)
+          find dl -size -1024c -exec ls -l {} \;
+          find dl -size -1024c -exec rm -f {} \;
+
+      - name: 9. 编译固件 (Compile)
+        run: |
+          cd "$OPENWRT_PATH"
+          echo "开始使用 $(nproc) 线程编译 Redmi AX6 固件..."
+          make -j$(nproc) || make -j1 V=s
+
+      - name: 10. 整理固件产物
+        run: |
+          mkdir -p "${{ github.workspace }}/firmware_output"
+          find "$OPENWRT_PATH/bin/targets" -type f \( -name "*redmi_ax6*.bin" -o -name "*redmi_ax6*.itb" -o -name "sha256sums" \) -exec cp -v {} "${{ github.workspace }}/firmware_output/" \;
+          ls -lh "${{ github.workspace }}/firmware_output/"
+
+      - name: 11. 上传固件至 Actions Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: Redmi-AX6-LibWrt-Firmware
+          path: firmware_output/*
+          retention-days: 14
+
+      - name: 12. 自动发布 GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.RELEASE_TAG }}
+          name: ${{ env.RELEASE_TAG }}
+          body: ${{ env.RELEASE_BODY }}
+          files: firmware_output/*
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
