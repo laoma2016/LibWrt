@@ -130,9 +130,10 @@ jobs:
         run: |
           cd "$OPENWRT_PATH"
           cat << 'EOF' > .config
-          # 1. 目标平台与机型：高通 qualcommax -> IPQ60xx -> Redmi AX6
+          # 1. 目标平台与机型：高通 qualcommax -> ipq807x -> Redmi AX6
           CONFIG_TARGET_qualcommax=y
-          CONFIG_TARGET_qualcommax_IPQ60xx=y
+          CONFIG_TARGET_qualcommax_ipq807x=y
+          CONFIG_TARGET_qualcommax_ipq807x_DEVICE_redmi_ax6=y
           CONFIG_TARGET_ROOTFS_TARGZ=n
 
           # 2. LuCI 基础界面与中文语言包
@@ -184,8 +185,10 @@ jobs:
           sed -i '/CONFIG_IB=y/d' .config
           sed -i '/CONFIG_MAKE_TOOLCHAIN=y/d' .config
           sed -i '/CONFIG_COLLECT_KERNEL_DEBUG=y/d' .config
-          echo "CONFIG_TARGET_DEVICE_qualcommax_IPQ60xx_DEVICE_redmi_ax6=y" >> .config
+          # 删除原来末尾那行错误的 echo "CONFIG_TARGET_DEVICE_qualcommax_IPQ60xx..."
           make defconfig
+          # 打印确认最终生效的机型配置
+          grep "CONFIG_TARGET_qualcommax" .config
 
       - name: 8. 预下载源码包 (Download)
         run: |
