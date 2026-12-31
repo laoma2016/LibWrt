@@ -152,6 +152,7 @@ jobs:
           CONFIG_PACKAGE_luci-i18n-base-zh-cn=y
 
           # 3. 集成 daed 及其强制依赖的 eBPF / XDP 内核模块（精简 BTF 模式，防止内核体积超限）
+          CONFIG_DEVEL=y
           CONFIG_BPF_TOOLCHAIN_HOST=y
           CONFIG_BPF_TOOLCHAIN_HOST_PATH="/usr"
           CONFIG_PACKAGE_luci-app-daed=y
@@ -195,7 +196,7 @@ jobs:
           make prereq
 
           # 打印确认最终生效的机型与 BTF/CCACHE 配置
-          grep -E "redmi_ax6|CONFIG_CCACHE|DEBUG_INFO" .config
+          grep -E "redmi_ax6|CONFIG_CCACHE|DEBUG_INFO|BPF_TOOLCHAIN" .config
       - name: 8. 预下载源码包 (Download)
         run: |
           cd "$OPENWRT_PATH"
