@@ -129,11 +129,20 @@ jobs:
       - name: 7. 生成 Redmi AX6 编译配置（并关闭巨型编译目标）
         run: |
           cd "$OPENWRT_PATH"
-          cat << 'EOF' > .config
+
+          # 自动检测 LibWrt 源码中是否包含 redmi_ax6-stock，有则优先选用，否则用 redmi_ax6
+          if grep -q "Device/redmi_ax6-stock" target/linux/qualcommax/image/ipq807x.mk; then
+            TARGET_DEV="redmi_ax6-stock"
+          else
+            TARGET_DEV="redmi_ax6"
+          fi
+          echo "检测到目标设备型号: ${TARGET_DEV}"
+
+          cat << EOF > .config
           # 1. 目标平台与机型：高通 qualcommax -> ipq807x -> Redmi AX6
           CONFIG_TARGET_qualcommax=y
           CONFIG_TARGET_qualcommax_ipq807x=y
-          CONFIG_TARGET_qualcommax_ipq807x_DEVICE_redmi_ax6=y
+          CONFIG_TARGET_qualcommax_ipq807x_DEVICE_${TARGET_DEV}=y
           CONFIG_TARGET_ROOTFS_TARGZ=n
 
           # 2. LuCI 基础界面与中文语言包
@@ -142,7 +151,7 @@ jobs:
           CONFIG_PACKAGE_luci-compat=y
           CONFIG_PACKAGE_luci-i18n-base-zh-cn=y
 
-          # 3. 集成 daed 及其强制依赖的 eBPF / XDP 内核模块
+          # 3. 集成 daed 及其强制依赖的 eBPF / XDP 内核模块（精简 BTF 模式，防止内核体积超限）
           CONFIG_BPF_TOOLCHAIN_HOST=y
           CONFIG_BPF_TOOLCHAIN_HOST_PATH="/usr"
           CONFIG_PACKAGE_luci-app-daed=y
@@ -154,10 +163,8 @@ jobs:
           CONFIG_PACKAGE_kmod-veth=y
           CONFIG_PACKAGE_kmod-sched-core=y
           CONFIG_PACKAGE_kmod-sched-bpf=y
-          CONFIG_DEVEL=y
-          CONFIG_KERNEL_DEBUG_INFO=y
-          CONFIG_KERNEL_DEBUG_INFO_REDUCED=n
           CONFIG_KERNEL_DEBUG_INFO_BTF=y
+          CONFIG_KERNEL_DEBUG_INFO_REDUCED=y
           CONFIG_KERNEL_CGROUPS=y
           CONFIG_KERNEL_CGROUP_BPF=y
           CONFIG_KERNEL_BPF_EVENTS=y
@@ -171,7 +178,8 @@ jobs:
           CONFIG_PACKAGE_zram-swap=y
           CONFIG_PACKAGE_kmod-lib-zstd=y
 
-          # === 空间优化：关闭非必要的巨型产物 ===
+          # === 空间与速度优化：关闭巨型产物并开启编译缓存 ===
+          CONFIG_CCACHE=y
           # CONFIG_SDK is not set
           # CONFIG_IB is not set
           # CONFIG_MAKE_TOOLCHAIN is not set
@@ -185,9 +193,9 @@ jobs:
 
           make defconfig
           make prereq
-          # 确认红米 AX6 已被正确选中
-          grep "redmi_ax6" .config
 
+          # 打印确认最终生效的机型与 BTF/CCACHE 配置
+          grep -E "redmi_ax6|CONFIG_CCACHE|DEBUG_INFO" .config
       - name: 8. 预下载源码包 (Download)
         run: |
           cd "$OPENWRT_PATH"
