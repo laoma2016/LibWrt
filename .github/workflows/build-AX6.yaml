@@ -102,6 +102,7 @@ jobs:
           git clone --depth 1 https://github.com/sbwml/node-empty.git package/custom/node-empty
 
           # 修复 daed 前端构建：锁定 pnpm@9 并允许非冻结 lockfile，防止 webrender/web 目录为空
+          sed -i 's/+DAED_USE_VMLINUX_BTF:vmlinux-btf//g' package/custom/luci-app-daed/daed/Makefile
           sed -i 's/npm install -g pnpm/npm install -g pnpm@9/g' package/custom/luci-app-daed/daed/Makefile
           sed -i 's/pnpm install/pnpm install --no-frozen-lockfile/g' package/custom/luci-app-daed/daed/Makefile
 
@@ -164,8 +165,9 @@ jobs:
           CONFIG_PACKAGE_kmod-veth=y
           CONFIG_PACKAGE_kmod-sched-core=y
           CONFIG_PACKAGE_kmod-sched-bpf=y
-          CONFIG_KERNEL_DEBUG_INFO_BTF=y
+          CONFIG_KERNEL_DEBUG_INFO=y
           CONFIG_KERNEL_DEBUG_INFO_REDUCED=y
+          CONFIG_KERNEL_DEBUG_INFO_BTF=y
           CONFIG_KERNEL_CGROUPS=y
           CONFIG_KERNEL_CGROUP_BPF=y
           CONFIG_KERNEL_BPF_EVENTS=y
