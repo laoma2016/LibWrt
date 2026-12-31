@@ -50,7 +50,7 @@ jobs:
 
       - name: 2.5 手动清理额外残留（扩大根分区可用空间）
         run: |
-          sudo fallocate -l 4G /mnt/swapfile
+          sudo fallocate -l 8G /mnt/swapfile
           sudo chmod 600 /mnt/swapfile
           sudo mkswap /mnt/swapfile
           sudo swapon /mnt/swapfile
@@ -199,8 +199,8 @@ jobs:
         run: |
           cd "$OPENWRT_PATH"
           echo "开始编译，当前磁盘:"; df -h
-          # 限制并发为 3 线程，留 1 个核心处理磁盘 I/O，防止虚拟机假死；失败时直接复用进度降级重试，绝不 dirclean
-          make -j3 || make -j2 V=s || make -j1 V=s
+          # 用 2 线程编译工具链和软件包，兼顾速度与内存安全，防止 gcc/final 撑爆 7GB 内存
+          make -j2 V=s || make -j1 V=s
 
       - name: 10. 整理固件产物
         run: |
